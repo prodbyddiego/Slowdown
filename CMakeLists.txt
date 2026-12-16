@@ -32,6 +32,7 @@ juce_add_plugin(Slowdown
     PLUGIN_CODE Slw1
     FORMATS ${SLOWDOWN_FORMATS}
     PRODUCT_NAME "Slowdown"
+    BUNDLE_ID "com.slowdownaudio.slowdown"
     COPY_PLUGIN_AFTER_BUILD ${SLOWDOWN_COPY_PLUGIN})
 
 target_sources(Slowdown PRIVATE
