@@ -39,15 +39,27 @@ public:
     }
 
     void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float,
-                           juce::Slider::SliderStyle, juce::Slider&) override
+                           juce::Slider::SliderStyle, juce::Slider& slider) override
     {
-        const float cy = (float) y + (float) h * 0.5f;
+        const float cy = (float) y + (float) h * 0.5f - 3.0f;
         g.setColour (slow::line);
         for (int i = 0; i <= 40; ++i)
         {
             const float tx = (float) x + (float) w * (float) i / 40.f;
-            const float th = (i % 10 == 0) ? 8.f : 4.f;
+            const float th = (i % 10 == 0) ? 5.f : 2.f;
             g.drawLine (tx, cy - th, tx, cy + th, 1.f);
+        }
+        const double tickValues[] = { 0.25, 0.5, 1.0, 2.0, 4.0 };
+        const char* tickLabels[] = { "0.25", "0.5", "1", "2", "4" };
+        g.setFont (juce::FontOptions (9.f));
+        g.setColour (slow::grey);
+        for (int i = 0; i < 5; ++i)
+        {
+            const float tickX = (float) x + (float) w
+                              * (float) slider.valueToProportionOfLength (tickValues[i]);
+            g.drawLine (tickX, cy - 6.f, tickX, cy + 6.f, 1.f);
+            g.drawText (tickLabels[i], juce::Rectangle<int> ((int) tickX - 18, y + h - 9, 36, 12),
+                        juce::Justification::centred);
         }
         g.fillRect ((float) x, cy - 1.f, (float) w, 2.f);
         g.setColour (slow::cream);

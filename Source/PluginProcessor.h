@@ -36,7 +36,6 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     juce::AudioProcessorValueTreeState apvts;
 
-    // Letti dall'editor per disegnare waveform e BPM
     static constexpr int numPeaks = 256;
     std::array<std::atomic<float>, numPeaks> peaks;
     std::atomic<int> peakHead { 0 };

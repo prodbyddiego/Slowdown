@@ -1,6 +1,8 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+#include <cmath>
+
 namespace
 {
     struct Preset { const char* name; float v[6]; };   // speed, space, echo, chop, stab, noise
@@ -21,6 +23,22 @@ namespace
         const int i0 = (int) pos;
         const float f = (float) (pos - (double) i0);
         return b[(size_t) (i0 & mask)] * (1.f - f) + b[(size_t) ((i0 + 1) & mask)] * f;
+    }
+
+    inline float readStutter (const std::vector<float>& buffer, int start, int position,
+                              int length, int mask)
+    {
+        const auto crossfadeLength = juce::jmin (length / 2, 128);
+        const auto crossfadeStart = length - crossfadeLength;
+        const auto first = buffer[static_cast<size_t> ((start + position) & mask)];
+
+        if (crossfadeLength <= 0 || position < crossfadeStart)
+            return first;
+
+        const auto blend = static_cast<float> (position - crossfadeStart)
+                         / static_cast<float> (crossfadeLength);
+        const auto second = buffer[static_cast<size_t> ((start + position - crossfadeStart) & mask)];
+        return first * (1.0f - blend) + second * blend;
     }
 }
 
@@ -82,7 +100,7 @@ void SlowdownProcessor::prepareToPlay (double sr, int)
 
     reverb.setSampleRate (sr);
     reverb.reset();
-    peakInterval = juce::jmax (1, (int) (sr * 0.04));
+    peakInterval = juce::jmax (1, (int) (sr * 10.0 / numPeaks));
     peakAcc = 0.f; peakCount = 0;
 }
 
@@ -93,7 +111,7 @@ void SlowdownProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     const int n = buffer.getNumSamples();
     auto P = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
 
-    if (P ("bypass") > 0.5f || numCh == 0) return;
+    if (numCh == 0) return;
 
     const bool vfx = P ("vfx") > 0.5f;
     const float chopAmt = P ("chop"), stabAmt = P ("stab"), noiseAmt = P ("noise");
@@ -118,10 +136,34 @@ void SlowdownProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     const double beatInc = 1.0 / beatSamples;
     const double W = juce::jlimit (0.15 * sampleRate, 1.5 * sampleRate, beatSamples);
 
+    float* data[2] = { buffer.getWritePointer (0), numCh > 1 ? buffer.getWritePointer (1) : nullptr };
+
+    if (P ("bypass") > 0.5f)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            float peak = std::abs (data[0][i]);
+            if (numCh > 1)
+                peak = juce::jmax (peak, std::abs (data[1][i]));
+            peakAcc = juce::jmax (peakAcc, peak);
+
+            if (++peakCount >= peakInterval)
+            {
+                const int h = peakHead.load();
+                peaks[(size_t) h].store (juce::jmin (1.f, peakAcc));
+                peakHead.store ((h + 1) % numPeaks);
+                peakAcc = 0.f;
+                peakCount = 0;
+            }
+
+            if (! playing)
+                beatPos += beatInc;
+        }
+        return;
+    }
+
     speedSm.setTargetValue (P ("speed"));
     echoTimeSm.setTargetValue ((float) juce::jlimit (2.0, (double) kBuf - 4.0, 0.75 * beatSamples));
-
-    float* data[2] = { buffer.getWritePointer (0), numCh > 1 ? buffer.getWritePointer (1) : nullptr };
 
     for (int i = 0; i < n; ++i)
     {
@@ -130,7 +172,10 @@ void SlowdownProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         for (int c = 0; c < numCh; ++c) in[c] = data[c][i];
 
         // waveform per la GUI
-        peakAcc = juce::jmax (peakAcc, std::abs (in[0]));
+        float inputPeak = std::abs (in[0]);
+        if (numCh > 1)
+            inputPeak = juce::jmax (inputPeak, std::abs (in[1]));
+        peakAcc = juce::jmax (peakAcc, inputPeak);
         if (++peakCount >= peakInterval)
         {
             const int h = peakHead.load();
@@ -160,7 +205,7 @@ void SlowdownProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             chopping = vfx && rng.nextFloat() < chopAmt * 0.85f;
             if (chopping)
             {
-                stutLen = juce::jlimit (64, kBuf / 2, (int) (beatSamples / 8.0));
+                stutLen = juce::jlimit (8, kBuf / 2, (int) (beatSamples / 8.0));
                 stutStart = (chopW - stutLen) & kMask;
                 stutPos = 0;
             }
@@ -183,10 +228,11 @@ void SlowdownProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             chopBuf[cs][(size_t) chopW] = sig;
             if (vfx)
             {
-                if (cm > 0.0001f)   // CHOP: ripete una fetta di 1/32
-                    sig = sig * (1.f - cm) + chopBuf[cs][(size_t) ((stutStart + stutPos) & kMask)] * cm;
+                if (cm > 0.0001f)
+                    sig = sig * (1.f - cm)
+                        + readStutter (chopBuf[cs], stutStart, stutPos, stutLen, kMask) * cm;
 
-                sig *= gate;        // STAB: buchi ritmici
+                sig *= gate;
 
                 const float del = readLin (echoBuf[cs], echoW, (double) dt, kMask);   // ECHO sincronizzato (1/8 puntato)
                 echoLp[c] += 0.35f * (del - echoLp[c]);
@@ -246,18 +292,27 @@ void SlowdownProcessor::setCurrentProgram (int index)
     for (int k = 0; k < 6; ++k)
         if (auto* p = apvts.getParameter (kIds[k]))
             p->setValueNotifyingHost (p->convertTo0to1 (kPresets[index].v[k]));
+    apvts.state.setProperty ("currentProgram", currentProgram, nullptr);
 }
 
 void SlowdownProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
-    if (auto xml = apvts.copyState().createXml()) copyXmlToBinary (*xml, dest);
+    auto state = apvts.copyState();
+    state.setProperty ("currentProgram", currentProgram, nullptr);
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, dest);
 }
 
 void SlowdownProcessor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        {
+            auto state = juce::ValueTree::fromXml (*xml);
+            currentProgram = juce::jlimit (0, getNumPrograms() - 1,
+                                           (int) state.getProperty ("currentProgram", 0));
+            apvts.replaceState (state);
+        }
 }
 
 juce::AudioProcessorEditor* SlowdownProcessor::createEditor() { return new SlowdownEditor (*this); }

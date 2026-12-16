@@ -103,8 +103,10 @@ void SlowdownEditor::paint (juce::Graphics& g)
 
     g.setColour (slow::grey);
     g.setFont (juce::FontOptions (11.f));
-    const juce::String bpm = proc.hostSynced.load() ? juce::String (proc.hostBpm.load(), 1) : juce::String ("--");
-    g.drawText ("HOST SYNC  " + bpm + " BPM", getWidth() - 240, 12, 220, 28, juce::Justification::centredRight);
+    const juce::String bpm (proc.hostBpm.load(), 1);
+    const juce::String syncLabel = proc.hostSynced.load() ? "HOST  " : "INTERNAL  ";
+    g.drawText (syncLabel + bpm + " BPM", getWidth() - 180, 12, 160, 28,
+                juce::Justification::centredRight);
 
     // waveform
     g.setColour (slow::panel);
@@ -117,15 +119,28 @@ void SlowdownEditor::paint (juce::Graphics& g)
     for (int i = 0; i < N; ++i)
     {
         const float v = proc.peaks[(size_t) ((head + i) % N)].load();
-        const float h = juce::jmax (1.f, v * a.getHeight());
-        g.fillRect (a.getX() + (float) i * bw, a.getCentreY() - h * 0.5f, juce::jmax (1.f, bw - 0.5f), h);
+        const float h = juce::jmax (1.f, v * a.getHeight() * 0.5f);
+        const float x = a.getX() + (float) i * bw;
+        g.fillRect (x, a.getCentreY() - h, juce::jmax (1.f, bw - 0.5f), h);
+        g.fillRect (x, a.getCentreY(), juce::jmax (1.f, bw - 0.5f), h);
     }
 
-    // etichette manopole
     g.setColour (slow::grey);
+    g.setFont (juce::FontOptions (10.f));
     for (size_t i = 0; i < 5; ++i)
+    {
         g.drawText (kKnobNames[i], knobs[i].getX(), knobs[i].getBottom(), knobs[i].getWidth(), 16,
                     juce::Justification::centred);
+        g.drawText (knobs[i].getTextFromValue (knobs[i].getValue()), knobs[i].getX(),
+                    knobs[i].getBottom() + 14, knobs[i].getWidth(), 14,
+                    juce::Justification::centred);
+    }
+
+    g.setColour (slow::grey);
+    g.setFont (juce::FontOptions (10.f));
+    g.drawText ("SPEED", 20, 163, 80, 14, juce::Justification::centredLeft);
+    g.drawText (speedSlider.getTextFromValue (speedSlider.getValue()), 520, 163, 80, 14,
+                juce::Justification::centredRight);
 }
 
 void SlowdownEditor::resized()
@@ -134,7 +149,7 @@ void SlowdownEditor::resized()
     presetLabel.setBounds (262, 12, 130, 26);
     nextBtn.setBounds (396, 12, 28, 26);
 
-    waveArea = { 20, 56, 580, 110 };
+    waveArea = { 20, 56, 580, 98 };
     speedSlider.setBounds (20, 176, 580, 30);
 
     for (int i = 0; i < 5; ++i)
@@ -143,5 +158,5 @@ void SlowdownEditor::resized()
     bypassBtn.setBounds (526, 216, 74, 26);
 
     for (int i = 0; i < 5; ++i)
-        knobs[(size_t) i].setBounds (20 + i * 116 + 16, 262, 84, 84);
+        knobs[(size_t) i].setBounds (20 + i * 116 + 16, 260, 84, 84);
 }

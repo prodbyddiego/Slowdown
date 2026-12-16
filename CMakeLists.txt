@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Slowdown VERSION 1.0.0)
+project(Slowdown VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,21 +18,21 @@ else()
 endif()
 
 if(DEFINED ENV{CI})
-    set(SLOWDOWN_COPY FALSE)
+    set(SLOWDOWN_COPY_PLUGIN FALSE)
 else()
-    set(SLOWDOWN_COPY TRUE)
+    set(SLOWDOWN_COPY_PLUGIN TRUE)
 endif()
 
 juce_add_plugin(Slowdown
-    COMPANY_NAME "YourName"
+    COMPANY_NAME "Slowdown Audio"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
-    PLUGIN_MANUFACTURER_CODE Ynam
-    PLUGIN_CODE Slwd
+    PLUGIN_MANUFACTURER_CODE Slwd
+    PLUGIN_CODE Slw1
     FORMATS ${SLOWDOWN_FORMATS}
     PRODUCT_NAME "Slowdown"
-    COPY_PLUGIN_AFTER_BUILD ${SLOWDOWN_COPY})
+    COPY_PLUGIN_AFTER_BUILD ${SLOWDOWN_COPY_PLUGIN})
 
 target_sources(Slowdown PRIVATE
     Source/PluginProcessor.cpp
